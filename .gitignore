@@ -2,6 +2,7 @@
 build/
 bin/
 .build-cache/
+dist/
 
 # Shader compiler binaries, downloaded base materials & archives
 tools/shaderc*
