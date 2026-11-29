@@ -14,6 +14,8 @@ uniform vec4 ViewPositionAndTime;
 uniform vec4 FogColor;
 uniform vec4 MeshContext;
 
+#include <waving.sh>
+
 void main() {
 #ifdef INSTANCING
     mat4 model = mtxFromCols(i_data1, i_data2, i_data3, vec4(0.0, 0.0, 0.0, 1.0));
@@ -51,6 +53,19 @@ void main() {
     float ditherX = float((uv1_16.x & 256u) != 0u ? 1.0 : 0.0);
     float ditherY = float((uv1_16.y & 256u) != 0u ? 1.0 : 0.0);
     vec2 ditheringAndMaskTinting = vec2(ditherX, ditherY);
+
+    // vertex-only waving, applied before the position is projected
+#ifndef RENDER_AS_BILLBOARDS
+    float waveDist = length(ViewPositionAndTime.xyz - worldPos);
+    #if defined(ALPHA_TEST) || defined(DEPTH_ONLY) || defined(DEPTH_ONLY_ALPHA_TEST)
+    vePlantWave(worldPos, color, a_position, a_color0, uv0, lightmapY, waveDist, ViewPositionAndTime.w);
+    #endif
+    #if defined(TRANSPARENT)
+    if (a_color0.a < 0.95) {
+        veWaterWave(worldPos, color, a_position, waveDist, ViewPositionAndTime.w);
+    }
+    #endif
+#endif
 
     vec4 position = jitterVertexPosition(worldPos);
 
