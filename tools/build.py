@@ -21,10 +21,14 @@ import tempfile
 import threading
 import concurrent.futures
 
+import packconfig
+
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MATERIALS_DIR = os.path.join(ROOT_DIR, "materials")
 INCLUDE_DIR = os.path.join(ROOT_DIR, "include")
 BUILD_DIR = os.path.join(ROOT_DIR, "build")
+DIST_DIR = os.path.join(ROOT_DIR, "dist")
+CONFIG_PATH = os.path.join(ROOT_DIR, "config.toml")
 CACHE_DIR = os.path.join(ROOT_DIR, ".build-cache")
 SHADERS_CACHE_DIR = os.path.join(CACHE_DIR, "shaders")
 TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
@@ -729,14 +733,53 @@ def ensure_setup(version=None, force=False):
 
     ensure_glslang()
 
-    if force or not are_base_materials_present():
-        setup_materials(version=version, force=force)
+    if version is None:
+        configured = packconfig.load_config(CONFIG_PATH)["build"].get("base_version", "latest")
+        # "latest" only downloads when nothing is installed yet; run `setup` to update.
+        if configured.lower() != "latest":
+            version = configured
+
+    wrong_version = version is not None and get_current_installed_version() != normalize_version_tag(version)
+    if force or wrong_version or not are_base_materials_present():
+        if not setup_materials(version=version, force=force):
+            raise packconfig.ConfigError("Could not set up base materials")
 
     return shaderc_path
 
 
-def build_materials(target_platform="windows", material_name=None, continue_on_error=False, force=False, jobs=None):
+def configured_materials():
+    config = packconfig.load_config(CONFIG_PATH)
+    return packconfig.select_materials(config, get_available_materials())
+
+
+def package(platforms=None, materials=None, continue_on_error=False, force=False, jobs=None):
+    """Compile, then write one .mcpack per platform into dist/."""
+    config = packconfig.load_config(CONFIG_PATH)
+    if materials is None:
+        materials = packconfig.select_materials(config, get_available_materials())
+    for target in platforms or config["build"]["platforms"]:
+        if not build_materials(target, materials, continue_on_error, force, jobs):
+            return False
+        path = packconfig.write_mcpack(config, ROOT_DIR, target, materials, BUILD_DIR, DIST_DIR)
+        print(f" {c_green('✓ Packed')} {len(materials)} materials -> {c_bold(os.path.relpath(path, ROOT_DIR))}")
+    return True
+
+
+def show_config():
+    config = packconfig.load_config(CONFIG_PATH)
+    materials = packconfig.select_materials(config, get_available_materials())
+    print(f"{config['pack']['name']} {packconfig.version_string(config)}")
+    print(f"Platforms: {', '.join(config['build']['platforms'])}")
+    print(f"Selected materials ({len(materials)}/{len(get_available_materials())}):")
+    for name in materials:
+        print(f"  {name}")
+
+
+def build_materials(target_platform="windows", materials=None, continue_on_error=False, force=False, jobs=None):
+    """Compile `materials` (list of folder names). None means the selection in config.toml."""
     t0 = time.time()
+    if materials is None:
+        materials = configured_materials()
     check_and_apply_termux_fix()
     shaderc_path = ensure_setup()
     glslang_path = ensure_glslang()
@@ -769,7 +812,6 @@ def build_materials(target_platform="windows", material_name=None, continue_on_e
         cache["materials"] = {}
         cache["global"] = glob_state
 
-    all_materials = get_available_materials()
     import lazurite.project.project as lp
 
     cpu_count = os.cpu_count() or 2
@@ -780,54 +822,10 @@ def build_materials(target_platform="windows", material_name=None, continue_on_e
     else:
         max_material_workers = min(6, max(2, cpu_count // 2))
 
-    if material_name and material_name.lower() not in ("all", "*"):
-        matched = None
-        for m in all_materials:
-            if m.lower() == material_name.lower():
-                matched = m
-                break
-        if not matched:
-            print(f" {c_red('Error:')} Material '{material_name}' not found.")
-            print(f" Available: {', '.join(all_materials)}")
-            return False
-
-        out_file = os.path.join(out_dir, f"{matched}.material.bin")
-        deps_hashes, fp = get_material_dependencies(matched, [INCLUDE_DIR])
-        rel_out = os.path.relpath(out_dir, ROOT_DIR)
-
-        if not force and os.path.isfile(out_file) and cache.get("materials", {}).get(matched, {}).get("fp") == fp:
-            print(f" {c_green('✓ Up to date')} {c_bold(matched)} {c_dim('(cached)')} -> {c_bold(rel_out)}")
-            return True
-
-        print(f" {c_bold('Building')} {c_cyan(matched)} for {c_yellow(target_platform)}...")
-        try:
-            lp.compile(
-                project_path=MATERIALS_DIR,
-                profiles=[target_platform],
-                output_folder=out_dir,
-                material_patterns=[os.path.join(MATERIALS_DIR, matched)],
-                shaderc_path=shaderc_path,
-                glslang_path=glslang_path,
-                defines=[],
-            )
-            elapsed = time.time() - t0
-            cache.setdefault("materials", {})[matched] = {
-                "fp": fp,
-                "files": deps_hashes,
-                "time": round(elapsed, 2),
-            }
-            save_platform_cache(target_platform, cache)
-            print(f"\n {c_green('✓ Done')} in {elapsed:.1f}s -> {c_bold(rel_out)}")
-            return True
-        except Exception as e:
-            print(f"\n {c_red('✗ Build failed for')} {c_bold(matched)}:")
-            print(c_red(format_compile_error(e)))
-            return False
-
     cached_list = []
     todo_list = []
 
-    for mat in all_materials:
+    for mat in materials:
         out_file = os.path.join(out_dir, f"{mat}.material.bin")
         deps_hashes, fp = get_material_dependencies(mat, [INCLUDE_DIR])
         if not force and os.path.isfile(out_file) and cache.get("materials", {}).get(mat, {}).get("fp") == fp:
@@ -836,7 +834,7 @@ def build_materials(target_platform="windows", material_name=None, continue_on_e
             todo_list.append((mat, deps_hashes, fp))
 
     rel_out = os.path.relpath(out_dir, ROOT_DIR)
-    total_count = len(all_materials)
+    total_count = len(materials)
 
     if not todo_list:
         elapsed = time.time() - t0
@@ -936,6 +934,10 @@ def clean_build():
         shutil.rmtree(CACHE_DIR)
         print(f" {c_green('Cleaned')} .build-cache/ directory.")
         cleaned = True
+    if os.path.exists(DIST_DIR):
+        shutil.rmtree(DIST_DIR)
+        print(f" {c_green('Cleaned')} dist/ directory.")
+        cleaned = True
     if not cleaned:
         print(f" {c_dim('Build directory and cache are already clean.')}")
 
@@ -946,12 +948,14 @@ def print_help():
 {style("RenderDragon Shader Builder", BOLD, CYAN)}
 
 {c_bold("Usage:")}
-  build.bat                      Open interactive menu
-  build.bat [platform]           Build all materials for target platform
-  build.bat [material]           Build single material for {default_plat}
-  build.bat [material] [plat]    Build single material for target platform
-  build.bat setup [version]      Download base materials (default: latest release)
-  build.bat clean                Delete build/ artifacts and cache
+  build.bat                        Open interactive menu
+  build.bat [platform]             Build materials selected in config.toml
+  build.bat [material...] [plat]   Build specific materials (wildcards allowed)
+  build.bat all [platform]         Build every material in materials/
+  build.bat pack [platform...]     Build and create .mcpack (default: config.toml platforms)
+  build.bat list                   Show what config.toml selects
+  build.bat setup [version]        Download base materials (default: config.toml base_version)
+  build.bat clean                  Delete build/, dist/ and cache
 
 {c_bold("Flags:")}
   --force, -f                    Force full rebuild (ignore cache)
@@ -968,6 +972,9 @@ def print_help():
   build.bat RenderChunk
   build.bat RenderChunk android
   build.bat android --force -j 4
+  build.bat "UI*" android
+  build.bat pack
+  build.bat pack android
   build.bat setup
   build.bat clean
 """)
@@ -985,7 +992,7 @@ def run_interactive():
         print(f"    {c_cyan('1')} windows   {c_cyan('2')} android   {c_cyan('3')} ios   {c_cyan('4')} multiplatform")
         print()
         print(f"  {c_bold('Materials:')}")
-        print(f"    {c_cyan('0')}  all materials")
+        print(f"    {c_cyan('Enter')} config.toml selection   {c_cyan('0')} all materials")
 
         half = (len(mats) + 1) // 2
         for i in range(half):
@@ -1002,7 +1009,7 @@ def run_interactive():
 
         print()
         print(f"  {c_bold('Options:')}")
-        print(f"    {c_cyan('c')} clean build/   {c_cyan('s')} setup/check   {c_cyan('f')} force rebuild   {c_cyan('q')} quit")
+        print(f"    {c_cyan('c')} clean build/   {c_cyan('s')} setup/check   {c_cyan('f')} force rebuild   {c_cyan('p')} pack   {c_cyan('q')} quit")
         print()
 
         try:
@@ -1018,7 +1025,11 @@ def run_interactive():
             continue
         if choice in ("f", "force"):
             print()
-            build_materials(default_plat, None, force=True)
+            run_safely(build_materials, default_plat, force=True)
+            continue
+        if choice in ("p", "pack"):
+            print()
+            run_safely(package)
             continue
         if choice in ("s", "setup"):
             current = get_current_installed_version() or "none"
@@ -1032,7 +1043,7 @@ def run_interactive():
                 print()
                 continue
             target_ver = ver_input if ver_input else latest
-            ensure_setup(version=target_ver, force=True)
+            run_safely(ensure_setup, version=target_ver, force=True)
             continue
 
         plat_map = {
@@ -1040,29 +1051,37 @@ def run_interactive():
             "w": "windows", "a": "android", "i": "ios", "m": "multiplatform",
             "windows": "windows", "android": "android", "ios": "ios", "multiplatform": "multiplatform"
         }
-        selected_plat = plat_map.get(choice, default_plat if choice == "" else choice)
+        selected_plat = plat_map.get(choice, default_plat if choice == "" else None)
+        if selected_plat is None:
+            print(f"  {c_red('Unknown platform or option.')}")
+            continue
 
         try:
-            mat_choice = input(f"  {c_bold('Select material')} [all]: ").strip()
+            mat_choice = input(f"  {c_bold('Select material')} [config.toml]: ").strip()
         except (KeyboardInterrupt, EOFError):
             print()
             break
 
-        selected_mat = None
+        selected = None
         if mat_choice.isdigit():
             idx = int(mat_choice)
             if idx == 0:
-                selected_mat = None
+                selected = mats
             elif 1 <= idx <= len(mats):
-                selected_mat = mats[idx - 1]
+                selected = [mats[idx - 1]]
             else:
                 print(f"  {c_red('Invalid material number.')}")
                 continue
-        elif mat_choice and mat_choice.lower() not in ("all", "*"):
-            selected_mat = mat_choice
+        elif mat_choice.lower() == "all":
+            selected = mats
+        elif mat_choice:
+            selected = packconfig.match_materials(mat_choice, mats)
+            if not selected:
+                print(f"  {c_red('No material matches.')}")
+                continue
 
         print()
-        build_materials(selected_plat, selected_mat)
+        run_safely(build_materials, selected_plat, selected)
 
         try:
             again = input(f"\n  {c_dim('Press Enter to continue or q to quit: ')}").strip().lower()
@@ -1071,6 +1090,15 @@ def run_interactive():
         except (KeyboardInterrupt, EOFError):
             print()
             break
+
+
+def run_safely(func, *args, **kwargs):
+    """Show config and packaging problems as one line instead of a traceback."""
+    try:
+        return func(*args, **kwargs)
+    except packconfig.ConfigError as e:
+        print(f" {c_red('Error:')} {e}")
+        return False
 
 
 def parse_and_run(args):
@@ -1092,10 +1120,27 @@ def parse_and_run(args):
     if first in ("-i", "--interactive", "menu"):
         run_interactive()
         return
+    if first == "list":
+        show_config()
+        return
+    if first == "matrix":  # used by the GitHub workflow
+        config = packconfig.load_config(CONFIG_PATH)
+        packconfig.select_materials(config, get_available_materials())
+        print(json.dumps(config["build"]["platforms"]))
+        return
+    if first == "version":
+        print(packconfig.version_string(packconfig.load_config(CONFIG_PATH)))
+        return
 
-    all_materials = {m.lower(): m for m in get_available_materials()}
-    target_platform = "windows" if os.name == "nt" else "android"
-    target_mat = None
+    pack_mode = first == "pack"
+    if pack_mode:
+        args = args[1:]
+
+    available = get_available_materials()
+    aliases = {"windows": "windows", "win": "windows", "android": "android", "ios": "ios",
+               "multiplatform": "multiplatform", "all-plat": "multiplatform"}
+    platforms = []
+    selected = None
     continue_on_error = False
     force = False
     jobs = None
@@ -1114,41 +1159,35 @@ def parse_and_run(args):
                 jobs = int(args[idx])
         elif low.startswith("-j") and len(low) > 2 and low[2:].isdigit():
             jobs = int(low[2:])
-        elif low in ("windows", "win"):
-            target_platform = "windows"
-        elif low in ("android",):
-            target_platform = "android"
-        elif low in ("ios",):
-            target_platform = "ios"
-        elif low in ("multiplatform", "all-plat"):
-            target_platform = "multiplatform"
-        elif low in all_materials:
-            target_mat = all_materials[low]
-        elif low == "all":
-            target_mat = None
+        elif low in aliases:
+            platforms.append(aliases[low])
         else:
-            matched = False
-            for m_low, m_orig in all_materials.items():
-                if low == m_low or low in m_low:
-                    target_mat = m_orig
-                    matched = True
-                    break
-            if not matched:
+            # Exact name or wildcard first, then partial name (previous behaviour).
+            found = available if low == "all" else packconfig.match_materials(low, available)
+            if not found:
+                found = [m for m in available if low in m.lower()][:1]
+            if not found:
                 print(f" {c_red('Unknown argument:')} '{arg}'")
                 print_help()
                 sys.exit(1)
+            selected = selected or []
+            selected.extend(m for m in found if m not in selected)
         idx += 1
 
-    success = build_materials(
-        target_platform,
-        target_mat,
-        continue_on_error=continue_on_error,
-        force=force,
-        jobs=jobs,
-    )
+    if pack_mode:
+        success = package(platforms or None, selected, continue_on_error, force, jobs)
+    else:
+        default_plat = "windows" if os.name == "nt" else "android"
+        success = True
+        for target in platforms or [default_plat]:
+            success = build_materials(target, selected, continue_on_error, force, jobs) and success
     if not success:
         sys.exit(1)
 
 
 if __name__ == "__main__":
-    parse_and_run(sys.argv[1:])
+    try:
+        parse_and_run(sys.argv[1:])
+    except packconfig.ConfigError as e:
+        print(f" {c_red('Error:')} {e}")
+        sys.exit(1)
