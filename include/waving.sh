@@ -19,6 +19,8 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 #define VE_PLANT_WAVE_SPEED 2.8
 #define VE_WATER_WAVE 0.06        // water surface dip in blocks
 #define VE_WATER_WAVE_SPEED 1.6
+#define VE_UNDERWATER_WAVE 0.04   // underwater block wobble in blocks
+#define VE_UNDERWATER_WAVE_SPEED 1.7
 #define VE_WAVE_RANGE 13.0        // blocks; further away stays still (water: 2x)
 #define VE_WAVE_TINTED            // also wave tinted grass/leaves, vines and crops
 //#define VE_DEBUG_WAVE           // red = matched by texN, blue = other rules, green = water
@@ -165,6 +167,24 @@ void vePlantWave(
 #if defined(VE_DEBUG_WAVE) && !defined(SEASONS)
   color.rgb = byTexN ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.3, 1.0);
 #endif
+}
+
+// Same test as Newb X Legacy: underwater fog starts at the camera and is blue or green.
+bool veIsUnderwater(vec3 fogColor, vec2 fogControl) {
+  return fogControl.x == 0.0 && fogControl.y < 0.8 && (fogColor.b > fogColor.r || fogColor.g > fogColor.r);
+}
+
+// Wobbles every terrain vertex. Frequencies are multiples of PI/8, so the offset
+// repeats every 16 blocks and blocks stay joined, including across chunks.
+void veUnderwaterWave(inout vec3 worldPos, vec3 cPos, float camDist, float t) {
+  vec3 phase = vec3(
+    dot(cPos.yz, vec2(0.7853981634, 1.1780972451)),
+    dot(cPos.xz, vec2(1.1780972451, 0.7853981634)),
+    dot(cPos.xy, vec2(0.7853981634, 1.1780972451))
+  );
+  // weaker right next to the camera
+  float strength = VE_UNDERWATER_WAVE*clamp(0.5*camDist, 0.0, 1.0);
+  worldPos += strength*sin(phase + vec3_splat(t*VE_UNDERWATER_WAVE_SPEED));
 }
 
 void veWaterWave(inout vec3 worldPos, inout vec4 color, vec3 cPos, float camDist, float t) {
