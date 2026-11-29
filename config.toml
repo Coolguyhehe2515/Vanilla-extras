@@ -1,4 +1,4 @@
-"# Single place to control the pack manifest and which materials get compiled.
+# Single place to control the pack manifest and which materials get compiled.
 
 [pack]
 name = "Vanilla Extras"
