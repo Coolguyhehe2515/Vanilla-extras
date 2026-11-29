@@ -65,6 +65,10 @@ void main() {
         veWaterWave(worldPos, color, a_position, waveDist, ViewPositionAndTime.w);
     }
     #endif
+    // all passes, so every block moves together
+    if (veIsUnderwater(FogColor.rgb, FogAndDistanceControl.xy)) {
+        veUnderwaterWave(worldPos, a_position, waveDist, ViewPositionAndTime.w);
+    }
 #endif
 
     vec4 position = jitterVertexPosition(worldPos);
