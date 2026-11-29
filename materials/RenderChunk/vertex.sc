@@ -3,7 +3,7 @@ $input a_color0, a_position, a_texcoord0, a_texcoord1
     $input i_data1, i_data2, i_data3
 #endif
 
-$output v_clipPosition, v_color0, v_ditheringAndMaskTinting, v_fog, v_lightmapUV, v_texcoord0, v_worldPos, v_worldPosition
+$output v_clipPosition, v_color0, v_ditheringAndMaskTinting, v_fog, v_lightmapUV, v_texcoord0, v_worldPos, v_worldPosition, v_water
 
 #include <bgfx_shader.sh>
 #include <MinecraftRenderer.Materials/TAAUtil.dragonh>
@@ -77,8 +77,10 @@ void main() {
     float fogIntensity = clamp((((camDist / fogAndDist.z) + RenderChunkFogAlpha.x) - fogAndDist.x) / (fogAndDist.y - fogAndDist.x), 0.0, 1.0);
     vec4 fog = vec4(FogColor.rgb, fogIntensity);
 
+    float water = 0.0;
 #if defined(TRANSPARENT)
     if (a_color0.a < 0.95) {
+        water = 1.0;
         color.a = mix(a_color0.a, 1.0, clamp(camDist / FogAndDistanceControl.w, 0.0, 1.0));
     }
 #endif
@@ -91,5 +93,6 @@ void main() {
     v_lightmapUV = lightmapUV;
     v_texcoord0 = uv0;
     v_worldPos = worldPos;
+    v_water = water;
     gl_Position = position;
 }

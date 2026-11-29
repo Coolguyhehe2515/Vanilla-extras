@@ -1,4 +1,4 @@
-$input v_clipPosition, v_worldPosition, v_color0, v_ditheringAndMaskTinting, v_fog, v_lightmapUV, v_texcoord0, v_worldPos
+$input v_clipPosition, v_worldPosition, v_color0, v_ditheringAndMaskTinting, v_fog, v_lightmapUV, v_texcoord0, v_worldPos, v_water
 
 #include <bgfx_shader.sh>
 #include <MinecraftRenderer.Materials/DitherUtil.dragonh>
@@ -7,11 +7,17 @@ uniform vec4 FogColor;
 uniform vec4 DitherParams;
 uniform vec4 DitherParams2[3];
 uniform vec4 ViewPositionAndTime;
+uniform vec4 FogAndDistanceControl;
+uniform vec4 TimeOfDay;
 
 SAMPLER2D_AUTOREG(s_MatTexture);
 SAMPLER2D_AUTOREG(s_LightMapTexture);
 #if defined(SEASONS)
 SAMPLER2D_AUTOREG(s_SeasonsTexture);
+#endif
+#if defined(TRANSPARENT)
+SAMPLER2D_AUTOREG(s_SunTexture);
+#include <reflection.sh>
 #endif
 
 void main() {
@@ -67,6 +73,23 @@ void main() {
 #endif
 
     diffuse.rgb *= texture2D(s_LightMapTexture, v_lightmapUV).rgb;
+
+#if defined(TRANSPARENT) && defined(VE_SUN_REFLECTION)
+    // water surfaces seen from above, with the camera out of the water
+    bool underwater = FogAndDistanceControl.x == 0.0 && FogAndDistanceControl.y < 0.8;
+    if (v_water > 0.5 && !underwater) {
+        vec3 viewDir = normalize(v_worldPos - ViewPositionAndTime.xyz);
+        vec3 normal = normalize(cross(dFdx(v_worldPos), dFdy(v_worldPos)));
+        if (viewDir.y < 0.0 && abs(normal.y) > 0.9) {
+            // sky light level hides the sun under roofs and in caves
+            float sky = smoothstep(0.8, 0.95, v_lightmapUV.y);
+            vec3 sun = veSunReflection(viewDir, TimeOfDay.x)*sky;
+            diffuse.rgb += sun;
+            diffuse.a = max(diffuse.a, clamp(max(sun.r, sun.g), 0.0, 1.0));
+        }
+    }
+#endif
+
     diffuse.rgb = mix(diffuse.rgb, FogColor.rgb, v_fog.a);
 
     gl_FragColor = diffuse;

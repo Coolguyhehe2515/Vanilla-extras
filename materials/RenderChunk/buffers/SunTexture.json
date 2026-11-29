@@ -1,0 +1,16 @@
+{
+    "name": "SunTexture",
+    "register_slot": 3,
+    "binding_slot": 3,
+    "type": "texture2D",
+    "precision": "lowp",
+    "access": "readonly",
+    "texture_format": "float",
+    "default_texture": "",
+    "unordered_access": false,
+    "slot_count": 1,
+    "texture_path": "textures/environment/sun",
+    "unknown": 0,
+    "sampler_state": { "filter": "Point", "wrapping": "Clamp" },
+    "custom_type_info": {}
+}
