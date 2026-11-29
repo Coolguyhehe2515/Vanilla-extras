@@ -1,0 +1,34 @@
+# Single place to control the pack manifest and which materials get compiled.
+
+[pack]
+name = "Vanilla Extras"
+description = "Lightweight vanilla-style shader"
+version = [1, 0, 0]
+min_engine_version = [1, 26, 60]
+authors = [Coolguyhehe2515]
+# url = "https://github.com/Coolguyhehe2515/Vanilla-extras"
+# icon = "pack_icon.png"        # path relative to this file
+
+# Generated once for this project. Keep them the same between updates so the game
+# treats a new build as the same pack. Change both if you fork it into a new pack.
+header_uuid = "7b76fcc2-0bb4-4b0a-81d1-d31c3beca21a"
+module_uuid = "63c6473d-070a-4a4f-b63a-4a450cc2e61e"
+
+[build]
+# Used by `pack` and by the GitHub workflow.
+# Options: "android", "ios", "windows", "multiplatform"
+platforms = ["android", "windows", "ios"]
+
+# Base material definitions: a release tag such as "v26.60", or "latest".
+base_version = "v26.60"
+
+[materials]
+# Folder names under materials/. Wildcards work: "UI*", "Actor*", or "*" for everything.
+include = [
+    "RenderChunk",   # terrain, water, plants
+    "Sky",
+    "Clouds",
+    "SunMoon",
+]
+# Removed from the include list afterwards.
+exclude = []
