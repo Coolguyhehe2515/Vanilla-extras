@@ -1,0 +1,90 @@
+{
+  "base_profile": {
+    "platforms": [
+      "ESSL_310"
+    ],
+    "merge_source": [
+      "../tools/materials"
+    ],
+    "include_patterns": [
+      "Actor",
+      "ActorBanner",
+      "ActorBase",
+      "ActorGlint",
+      "ActorMultiTexture",
+      "ActorPattern",
+      "ActorPatternGlint",
+      "ActorTint",
+      "BeaconBeam",
+      "BlockOutlineSelection",
+      "BlockSelectionOutline",
+      "BlockSelectionOverlay",
+      "BlockSelectionOverlayBlockEntity",
+      "Clouds",
+      "Cracks",
+      "CracksBlockEntity",
+      "Cubemap",
+      "CubemapHDRi",
+      "EndPortal",
+      "EndSky",
+      "FlameBillboard",
+      "Flipbook",
+      "FullscreenEffect",
+      "ItemInHandColor",
+      "ItemInHandColorGlint",
+      "ItemInHandTextured",
+      "LegacyCubemap",
+      "MeshFallbackPosUVNormalColor",
+      "Nametag",
+      "Particle",
+      "RenderChunk",
+      "ScreenBlit",
+      "SingleBlock",
+      "Sky",
+      "Stars",
+      "SunMoon",
+      "UIBase",
+      "UIBlit",
+      "UIFill",
+      "UIGlint",
+      "UISprite",
+      "UIText",
+      "Weather"
+    ],
+    "exclude_patterns": [
+      ".*",
+      "_*"
+    ],
+    "include_search_paths": [
+      "../include"
+    ]
+  },
+  "profiles": {
+    "android": {
+      "macros": [],
+      "platforms": [
+        "ESSL_310"
+      ]
+    },
+    "ios": {
+      "macros": [],
+      "platforms": [
+        "Metal"
+      ]
+    },
+    "windows": {
+      "macros": [],
+      "platforms": [
+        "Direct3D_SM50"
+      ]
+    },
+    "multiplatform": {
+      "macros": [],
+      "platforms": [
+        "ESSL_310",
+        "Direct3D_SM50",
+        "Metal"
+      ]
+    }
+  }
+}
