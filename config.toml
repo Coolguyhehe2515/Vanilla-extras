@@ -1,11 +1,11 @@
-# Single place to control the pack manifest and which materials get compiled.
+"# Single place to control the pack manifest and which materials get compiled.
 
 [pack]
 name = "Vanilla Extras"
 description = "Lightweight vanilla-style shader"
 version = [1, 0, 0]
 min_engine_version = [1, 26, 60]
-authors = [Coolguyhehe2515]
+authors = ["Coolguyhehe2515"]
 # url = "https://github.com/Coolguyhehe2515/Vanilla-extras"
 # icon = "pack_icon.png"        # path relative to this file
 
