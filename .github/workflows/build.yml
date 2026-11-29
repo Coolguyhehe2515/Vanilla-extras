@@ -1,9 +1,6 @@
 name: Build shader pack
 
 on:
-  push:
-    branches: [main, master]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -25,14 +22,6 @@ jobs:
         run: |
           platforms=$(python tools/build.py matrix)
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
-      - name: Check tag matches pack.version
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          expected="v$(python tools/build.py version)"
-          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match config.toml version ($expected)"
-            exit 1
-          fi
 
   build:
     needs: config
@@ -50,25 +39,12 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Compile and package
         run: python tools/build.py pack ${{ matrix.platform }}
+      # Upload the pack's contents, so the downloaded .zip can be renamed to .mcpack.
+      - name: Unpack for upload
+        shell: bash
+        run: python -m zipfile -e dist/*.mcpack pack
       - uses: actions/upload-artifact@v7
         with:
           name: mcpack-${{ matrix.platform }}
-          path: dist/*.mcpack
+          path: pack/
           if-no-files-found: error
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: dist
-          pattern: mcpack-*
-          merge-multiple: true
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.mcpack --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
